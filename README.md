@@ -1,16 +1,16 @@
 # UniFEM
 
-**A MATLAB finite element framework for developers of finite element methods.** You specify a new element or a new scheme as it is written in the paper; UniFEM translates it, layer by layer, into the algebraic system.
+**A unified finite element software framework for method developers.** UniFEM implements a new finite element method directly from its mathematical formulation: the element and the scheme are specified by features read off the formulation, and UniFEM translates them, layer by layer, into the algebraic system.
 
 ## Why UniFEM
 
-A finite element method can be viewed along an axis. At one end is the design: the discrete formulation, written in mathematical language as finite elements (local spaces and degrees of freedom) and a weak form. At the other end is what the computer solves: an algebraic system $Ax = b$. Between them lie several layers of translation: the nodal basis, the mapping from the reference element, the local-to-global map that enforces continuity, quadrature and element matrices, assembly and boundary conditions.
+A finite element method can be viewed along an axis. At one end is the design: the discrete formulation, written in mathematical language as finite elements (the element shape, the local function space, the degrees of freedom and how they are shared between elements) and a variational form. At the other end is what the computer solves: an algebraic system $Ax = b$. Between them lie several layers of translation: the nodal basis, the mapping from the reference element to the physical elements, the local-to-global map that enforces continuity, quadrature and element matrices, assembly and boundary conditions.
 
 ```mermaid
 flowchart LR
     subgraph design["Design: the discrete formulation"]
-        E["Finite element:<br/>local space, degrees of freedom<br/>and their entity association"]
-        W["Scheme:<br/>terms of the weak form"]
+        E["Finite element:<br/>element shape, local space,<br/>degrees of freedom and how<br/>they are shared between elements"]
+        W["Scheme:<br/>terms of the variational form"]
     end
     subgraph unifem["Translated by UniFEM"]
         B["Nodal basis"] --> M["Reference-to-physical<br/>mapping"] --> G["Local-to-global map<br/>(continuity)"] --> Q["Quadrature and<br/>element matrices"] --> A["Assembly and<br/>boundary conditions"]
@@ -21,29 +21,29 @@ flowchart LR
     A --> S
 ```
 
-Most finite element software follows one of two approaches. Either the elements and discretizations are built in, and a method outside that set cannot be expressed; or the software provides extension points, and the user translates the mathematics into code by hand: basis functions, element loops, element matrices.
+Most finite element software follows one of two approaches. Either the elements and discretizations are built in, and a method outside that set cannot be expressed; or the software provides extension points, and the user translates the mathematics into code by hand: basis functions, element matrices, or local-to-global maps.
 
-UniFEM keeps the user at the design end. A new element is given by its defining data and a new scheme by the terms of its weak form; every layer in between is generated. It is intended for prototyping new elements and schemes, verifying their convergence, comparing variants, and teaching how finite element methods are built.
+UniFEM keeps the user at the design end. A new element is given by its defining data and a new scheme by the terms of its variational form; every layer in between is generated. Conforming, nonconforming, discontinuous, mixed, hybridizable and staggered DG methods are all different inputs to the same framework, with no basis functions or local-to-global maps written by hand. This makes UniFEM well suited to prototyping new elements and schemes, verifying their convergence, comparing variants, and teaching how finite element methods are built.
 
 ## Two inputs, read off the formulation
 
-**Finite elements.** A finite element is specified by Ciarlet's triple $(K, P, \Sigma)$, i.e. a reference element, a local polynomial space and a set of degrees of freedom (point values, derivatives, or moments over vertices, edges, faces or the element), together with the association of each degree of freedom with entities of $K$: which entities, whether it is shared with neighboring elements, and whether it depends on the orientation of the entity. UniFEM computes the nodal basis from $(P, \Sigma)$ and derives the local-to-global map from the association. The continuity of the global space is therefore part of the element description:
+**Finite elements.** A finite element is specified by Ciarlet's triple $(K, P, \Sigma)$, i.e. a reference element $K$, a local function space $P$ and a set of degrees of freedom $\Sigma$ (point values, derivatives, or moments over vertices, edges, faces or the element), together with the association of each degree of freedom with entities of $K$: which entities, whether it is shared with neighboring elements, and whether it depends on the orientation of the entity. UniFEM computes the nodal basis from $(P, \Sigma)$ and derives the local-to-global map from the association. The continuity of the global space is therefore part of the element description:
 
 | Degrees of freedom | Global space |
 |---|---|
 | point values at vertices, shared | continuous ($H^1$-conforming) |
 | normal moments over facets, shared and oriented | $H(\mathrm{div})$-conforming |
 | tangential moments over edges, shared and oriented | $H(\mathrm{curl})$-conforming |
-| not shared (`"share", false`) | discontinuous |
+| not shared | discontinuous |
 | on selected local edges or faces only | partially continuous, e.g. staggered DG (SDG) |
 
-**Schemes.** Each term of a weak form is an integral, over elements or over facets, of a coefficient times a differential operator applied to the trial function times one applied to the test function. Its features (the integration domain, the coefficient, the two operators, the trace on a facet (from either side, a jump or an average), and the quadrature) are the arguments of one `DLF` (bilinear form) or `SLF` (linear form). A scheme is the list of its terms; multi-field problems are assembled into block systems from the same list.
+**Schemes.** Each term of a variational form is an integral, over elements or over facets, of a coefficient times a differential operator applied to the trial function times one applied to the test function. Its features (the integration domain, the coefficient, the two operators, the trace on a facet (from either side, a jump or an average), and the quadrature) are the arguments of one `DLF` (bilinear form) or `SLF` (linear form). A scheme is the list of its terms; multi-field problems are assembled into block systems from the same list.
 
 ## From the paper to code
 
 Each example below starts from the formulation as it appears in a paper, lists the features to read off, and gives the resulting input.
 
-One convention is used in all three examples: mesh entities are identified by their dimension, 0 for vertices, 1 for edges, 2 for faces and 3 for volumes; in 2D the element itself is the entity of dimension 2. This dimension (`EntDim`) attaches degrees of freedom to entities of the reference element, with `EntIdx` selecting particular local entities, and gives the integration domain of a form.
+One convention is used in all three examples: mesh entities are identified by their dimension, 0 for vertices, 1 for edges, 2 for faces and 3 for volumes; in 2D the element itself is the entity of dimension 2. This dimension (`EntDim`) attaches degrees of freedom to entities of the reference element, with `EntIdx` selecting particular local entities.
 
 ### Example 1: Raviart–Thomas element $RT_0$ on a tetrahedron
 
@@ -61,10 +61,10 @@ The global space is $H(\mathrm{div})$-conforming: $v \cdot n_F$ is single-valued
 | Feature | In the formulation | Input |
 |---|---|---|
 | Reference element | tetrahedron | `"D3T"` |
-| Local space | $P_0^3 + \boldsymbol{x} P_0$, spanned by $(1,0,0), (0,1,0), (0,0,1), (x,y,z)$ | columns of `"[1,0,0; 0,1,0; 0,0,1; x,y,z].'"` |
+| Local function space | $P_0^3 + \boldsymbol{x} P_0$, spanned by $(1,0,0), (0,1,0), (0,0,1), (x,y,z)$ | columns of `"[1,0,0; 0,1,0; 0,0,1; x,y,z].'"` |
 | Degrees of freedom | moments $\int_F v \cdot n_F \, q \, ds$ with $q = 1$ | `MoDoF` with weight `Fcn.cst(1)`, operator `d0_u` (value of $v$) and `"coef", UNV` (normal component) |
-| Entities | the four faces | `EntDim` = 2 |
-| Continuity | normal moments shared across faces, with a global normal | shared (default on facets), `"orien", true` |
+| Entities | the faces | `EntDim` = 2 |
+| Continuity | normal moments shared across faces | shared (default on facets), `"orien", true` |
 | Mapping | contravariant Piola, which preserves normal moments | `"map", "piolaDiv"` |
 | Quadrature of the moments | exact for degree 1 on a face | `GInt("D3F", 1)` |
 
@@ -78,7 +78,7 @@ RT0_FE = FE("D3T", "[1,0,0; 0,1,0; 0,0,1; x,y,z].'", ...
 
 ### Example 2: staggered continuity with the $SDG_1$ elements
 
-**In the paper.** The mesh $\mathcal{T}_h$ is the Alfeld split of a triangulation: each triangle is divided into three at its barycenter. Each sub-triangle $K$ has one primal edge $e_K$, lying on an edge of the original triangulation, and two dual edges through the barycenter. Let $\mathcal{F}^{pr,o}_h$ be the interior primal edges and $\mathcal{F}^{dl}_h$ the dual edges.
+**In the paper.** The mesh $\mathcal{T}_h$ is the Alfeld split of a triangulation: each triangle is divided into three at its barycenter. Each sub-triangle $K$ has one primal edge $e_1$, lying on an edge of the original triangulation, and two dual edges $e_2, e_3$ through the barycenter. Let $\mathcal{F}^{pr,o}_h$ be the interior primal edges and $\mathcal{F}^{dl}_h$ the dual edges.
 
 ```math
 P_h = \{\, q \in L^2(\Omega) : q|_K \in P_1(K)\ \forall K \in \mathcal{T}_h,\ [q]_e = 0\ \forall e \in \mathcal{F}^{pr,o}_h \,\}, \qquad
@@ -88,15 +88,15 @@ U_h = \{\, v \in L^2(\Omega)^2 : v|_K \in P_1(K)^2\ \forall K \in \mathcal{T}_h,
 with degrees of freedom on each $K$ ($s \in [0, 1]$ the parameter along the edge):
 
 ```math
-q:\ \int_{e_K} q \, ds,\ \int_{e_K} q \, (s - \tfrac12) \, ds,\ \int_K q \, dx; \qquad
-v:\ \int_e v \cdot n \, ds,\ \int_e v \cdot n \, (s - \tfrac12) \, ds \ \text{ on both dual edges } e,\ \int_K v \, dx.
+q:\ \int_{e_1} q \, ds,\ \int_{e_1} q \, (s - \tfrac12) \, ds,\ \int_K q \, dx; \qquad
+v:\ \int_{e_i} v \cdot n \, ds,\ \int_{e_i} v \cdot n \, (s - \tfrac12) \, ds \ \text{ on both dual edges },\ \int_K v \, dx.
 ```
 
 **Features.** In a sub-triangle created by `mshSplit`, local edge 1 is the primal edge and local edges 2 and 3 are the dual edges.
 
 | Feature | Scalar $q \in P_h$ | Vector $v \in U_h$ |
 |---|---|---|
-| Local space | $P_1$: `"[1,x,y]"` | $P_1^2$: `FE.repFS("[1,x,y]", [2, 1])` |
+| Local function space | $P_1$: `"[1,x,y]"` | $P_1^2$: `FE.repFS("[1,x,y]", [2, 1])` |
 | Edge moments | $q$, weights $1$ and $s - \frac12$, on the primal edge: `EntIdx` = 1 | $v \cdot n$ (`"coef", UNV`), weights $1$ and $s - \frac12$, on the dual edges: `EntIdx` = `[2, 3]` |
 | Element moments | weight $1$: `EntDim` = 2, `Fcn.cst(1)` | weights $(1, 0)$ and $(0, 1)$ |
 | Continuity | across primal edges: edge moments shared (default) | normal component across dual edges: shared, `"orien", true` |
@@ -158,11 +158,11 @@ The other two equations are entered in the same way, and `[Stiff, Load] = assemb
 ## What UniFEM does for you
 
 - Computes the nodal basis, dual to the degrees of freedom, symbolically.
-- Maps it from the reference element: affine, or contravariant / covariant Piola for $H(\mathrm{div})$ / $H(\mathrm{curl})$ elements.
-- Builds the local-to-global map, including orientation, from the entity association of the degrees of freedom.
+- Maps it from the reference element to the physical elements: affine, or contravariant / covariant Piola for $H(\mathrm{div})$ / $H(\mathrm{curl})$ elements.
+- Builds the local-to-global map, including orientation and continuity, from the entity association of the degrees of freedom.
 - Evaluates each term by Gaussian quadrature over elements and facets (one-sided traces, jumps, averages) and assembles single-field or block systems.
 - Imposes essential boundary conditions on nodes, edges, faces or individual degrees of freedom.
-- Provides static condensation, error norms with respect to exact solutions, and forms that depend on a previous iterate (`LDLF`, `LSLF`) for nonlinear problems.
+- Provides static condensation, error norms with respect to exact solutions, plotting of meshes and finite element functions, and forms that depend on a previous iterate (`LDLF`, `LSLF`) for nonlinear problems.
 
 ## Requirements
 
@@ -199,7 +199,7 @@ The full script also imposes a Neumann condition and computes L2 and H1 errors.
 
 ## Current scope
 
-The framework places no restriction on the element or the scheme: any element given by a polynomial space and placed degrees of freedom, and any weak form built from integral terms, is a valid input. At present:
+The framework places no restriction on the element or the scheme: any element given by a reference element, a local function space and degrees of freedom with their entity association, and any variational form built from integral terms, is a valid input. At present:
 
 - **Geometry.** Triangles and tetrahedra, with their edges and faces, are implemented. Entity types are dispatched through a type table, which leaves room for other shapes as new types.
 - **Meshes.** Any triangular or tetrahedral mesh can be used: `Msh.auto` builds the full topology from node coordinates and element connectivity. Structured generators for rectangles and cuboids (`mshD2TS`, `mshD3TS`) and Alfeld splitting (`mshSplit`) are included for convenience.
